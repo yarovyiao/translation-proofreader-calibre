@@ -9,7 +9,7 @@ on:
       tag:
         description: Existing version tag to release
         required: true
-        default: v0.11.16
+        default: v0.11.17
 
 permissions:
   contents: write
@@ -31,7 +31,9 @@ jobs:
             echo "Invalid release tag: $tag" >&2
             exit 1
           fi
-          git fetch --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            git fetch --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
       - name: Verify source matches the version tag

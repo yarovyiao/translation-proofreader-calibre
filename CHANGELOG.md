@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.16
+## 0.11.17
 
 - Clarified in the default, strict-mode, chunk-local, and glossary prompts that
   a proper-name lock preserves the chosen name identity, not its uninflected
