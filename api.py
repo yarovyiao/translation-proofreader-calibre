@@ -572,6 +572,19 @@ class ProofreaderClient:
                 'Never preserve the source-language term or invent a competing '
                 'translation.'
             )
+            if self._target_is_ukrainian() and any(
+                len(str(entry.get('canonical', '')).split()) > 1
+                for pair in request_pairs
+                for entry in pair.get('required_glossary', [])
+            ):
+                system_prompt += (
+                    '\nUkrainian grammar example only, not an additional glossary '
+                    'entry: «космічна енергія» becomes «космічної енергії» '
+                    'after «без», «космічну енергію» as a direct object, or '
+                    '«космічною енергією» in the instrumental case. Inflect '
+                    'the adjective and noun together, even if the canonical '
+                    'glossary form capitalizes both words.'
+                )
         if mode in {'cleanup', 'full'} and self._target_is_ukrainian():
             known_targets = [
                 term.get('canonical', '') for term in (terminology or [])
@@ -1235,9 +1248,14 @@ class ProofreaderClient:
         required = []
         for term in cls._active_terms(terms):
             source = str(term.get('source', '')).strip()
+            # Capitalization alone does not make an ordinary multiword phrase
+            # a proper name. A title-cased glossary headword must also match
+            # lower-case occurrences of the same phrase in narrative prose.
             case_sensitive = bool(
-                term.get('proper_name') or
-                any(character.isupper() for character in source)
+                term.get('proper_name') or (
+                    len(source.split()) == 1 and
+                    any(character.isupper() for character in source)
+                )
             )
             if not cls._contains_source_term(
                 original, source, case_sensitive=case_sensitive

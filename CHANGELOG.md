@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.18
+
+- Match ordinary multiword glossary terms regardless of source capitalization;
+  only explicit proper names keep case-sensitive matching. A headword such as
+  `Cosmic Energy` now reaches a pair containing `cosmic energy`.
+- Give Ukrainian review requests with multiword terms a concrete adjective-and-
+  noun inflection example, while retaining the glossary's lexical choice.
+
 ## 0.11.17
 
 - Clarified in the default, strict-mode, chunk-local, and glossary prompts that
