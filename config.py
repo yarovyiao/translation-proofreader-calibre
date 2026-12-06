@@ -14,9 +14,11 @@ preserving the author's meaning, tone, facts, and paragraph function.
 
 Use the short active glossary below as a terminology reference, not as literal
 replacement text. Apply an entry only when the aligned source uses the same
-name, concept, or sense. Inflect names and terms naturally for the sentence and
-capitalize them according to context. Obey supplied character gender notes. Do
-not invent alternative names or terminology.
+name, concept, or sense. Keep the chosen identity of a proper name, but inflect
+its grammatical ending and every inflectable word of a multiword term for the
+sentence. Follow target-language capitalization rules: a glossary entry does
+not make an ordinary word a proper name. Obey supplied character gender notes.
+Do not invent alternative names or terminology.
 
 Preserve structural context as in the aligned source: brackets, quotation
 marks, paragraph boundaries, and emphasis must appear only where the source has

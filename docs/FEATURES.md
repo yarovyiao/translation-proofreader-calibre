@@ -4,7 +4,7 @@ Translation Proofreader is a Calibre interface-action plugin for comparing an
 original EPUB with a translated EPUB and conservatively editing the translation
 through an AI API.
 
-## Version 0.11.15
+## Version 0.11.16
 
 - Calibre 7+ / Qt 6, tested against Calibre 9.12 on Windows.
 - EPUB input and EPUB output.
@@ -198,9 +198,10 @@ through an AI API.
   canonical, the plugin shows the old and proposed values and asks explicitly
   before replacing it. The success message identifies whether the mapping was
   saved only for the current book or synchronized into its series profile.
-- A **Proper name** checkbox locks the confirmed target-script spelling. The AI
-  may still use normal grammatical inflections in prose but cannot invent a
-  competing transliteration.
+- A **Proper name** checkbox locks the chosen name identity, not its base-form
+  ending. The AI should decline the name to fit the sentence while avoiding a
+  competing transliteration. Ordinary terms should not inherit capitalization
+  merely because their glossary entry is capitalized.
 - Book terminology also stores an optional editable **Gender / grammar note**
   for characters, such as `male; elderly man; use masculine forms`. It follows
   the term into a saved series profile and is included only when that character

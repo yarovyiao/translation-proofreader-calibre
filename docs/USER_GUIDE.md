@@ -1,4 +1,4 @@
-# Translation Proofreader 0.11.15 — Installation and First Run
+# Translation Proofreader 0.11.16 — Installation and First Run
 
 ## What it does
 
@@ -177,9 +177,9 @@ this plugin.
 - Alternatives and AI vote counts are intentionally absent. Apply, Scan,
   Close, and the title-bar X commit the active cell first, so the last edit is
   not lost while the cursor is still inside it.
-- Check **Proper name** after confirming a character/place name to lock that
-  spelling. Normal grammatical inflection remains allowed in prose, while a
-  competing transliteration is not accepted.
+- Check **Proper name** after confirming a character/place name to lock its
+  identity, not its base-form ending. The AI should still decline it for the
+  sentence, while avoiding a competing transliteration.
 - Rescanning updates counts and discovers new candidates while preserving USER
   mappings, grammar notes, and proper-name locks.
 - **Delete selected** saves immediately and records the exclusion in the

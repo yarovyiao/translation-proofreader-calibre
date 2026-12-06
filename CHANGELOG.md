@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.16
+
+- Clarified in the default, strict-mode, chunk-local, and glossary prompts that
+  a proper-name lock preserves the chosen name identity, not its uninflected
+  dictionary form. Names and multiword terms should take the grammatical forms
+  required by the sentence; ordinary terms should follow target-language
+  capitalization rather than inherit capitals from the glossary.
+- The chunk-local instruction is sent independently of a previously saved Core
+  prompt, so existing custom prompts receive the clarification without being
+  overwritten. Temperature and review-mode behavior are unchanged.
+
 ## 0.11.15
 
 - Moved surface polishing into a clearly labelled **Experimental polish

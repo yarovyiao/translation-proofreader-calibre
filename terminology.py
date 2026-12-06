@@ -1071,7 +1071,7 @@ class BookTerminology:
                 target = canonical or 'unresolved'
                 suffix = '; gender/grammar: %s' % gender if gender else ''
                 if proper_name:
-                    suffix += '; proper name spelling locked'
+                    suffix += '; proper name identity locked; inflect for context'
                 lines.append('%s -> %s%s' % (
                     term.get('source', ''), target, suffix,
                 ))

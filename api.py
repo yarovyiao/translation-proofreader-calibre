@@ -563,8 +563,12 @@ class ProofreaderClient:
                 'user-confirmed terminology references. A canonical value is a '
                 'dictionary/base form, never a literal search-and-replace value. '
                 'Use it only when the matched source span denotes the same name, '
-                'term, or sense in this context. Inflect the target naturally '
-                'for its sentence, including proper names. '
+                'term, or sense in this context. Keep the chosen lexical identity '
+                'of a proper name, not its uninflected surface form: decline names '
+                'and terms as the target language requires, including every '
+                'inflectable word in a multiword term. Follow target-language '
+                'capitalization rules for the actual sentence; a glossary entry '
+                'does not make an ordinary word a proper name. '
                 'Never preserve the source-language term or invent a competing '
                 'translation.'
             )
@@ -814,7 +818,10 @@ class ProofreaderClient:
             'quotation marks, punctuation, and formatting from both fields; '
             'the plugin preserves structural context. A glossary canonical is '
             'a lemma/reference, not text to paste verbatim: use it only for the '
-            'same concept or named entity and inflect it for the sentence. Do '
+            'same concept or named entity. Preserve the chosen name identity, '
+            'but decline names and all inflectable words in terms to fit the '
+            'sentence; use target-language capitalization, not the glossary '
+            'entry\'s casing. Do '
             'not replace an ordinary word merely because it resembles a name. '
             'Treat language_hints as candidates, not commands.\n\n'
             '%s\n\nReturn only JSON with one item per input id:\n'
@@ -1359,7 +1366,10 @@ class ProofreaderClient:
         lines = [
             'CONFIRMED GLOSSARY FOR THIS REQUEST:',
             'Canonical forms are lemmas: use only for the same contextual sense '
-            'or named entity, and inflect them naturally instead of pasting them.',
+            'or named entity. Preserve the chosen name identity, but inflect '
+            'names and every inflectable word in multiword terms for the sentence. '
+            'Use target-language capitalization rules; do not paste the '
+            'dictionary form or its capitalization verbatim.',
         ]
         for term in terms:
             source = str(term.get('source', '')).strip()
@@ -1367,7 +1377,10 @@ class ProofreaderClient:
             gender = str(term.get('gender', '')).strip()
             details = []
             if term.get('proper_name'):
-                details.append('proper name; keep this spelling')
+                details.append(
+                    'proper name; keep this name identity, but inflect its '
+                    'grammatical ending as needed'
+                )
             if gender:
                 details.append('gender/grammar: %s' % gender)
             suffix = '; ' + '; '.join(details) if details else ''

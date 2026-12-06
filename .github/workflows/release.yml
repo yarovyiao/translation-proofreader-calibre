@@ -9,7 +9,7 @@ on:
       tag:
         description: Existing version tag to release
         required: true
-        default: v0.11.15
+        default: v0.11.16
 
 permissions:
   contents: write

@@ -2,11 +2,11 @@
 
 Proofread an existing EPUB translation against its original, review AI suggestions side by side, and save a new EPUB. Translation Proofreader is a Calibre plugin for *human-supervised editing*, not a one-click book translator.
 
-**Version:** 0.11.15 · **Requires:** Calibre 7.0+ · **Formats:** EPUB input and output · **License:** [GPL-3.0](LICENSE)
+**Version:** 0.11.16 · **Requires:** Calibre 7.0+ · **Formats:** EPUB input and output · **License:** [GPL-3.0](LICENSE)
 
 ## Download and install
 
-1. Download **Translation-Proofreader-0.11.15.zip** from the [latest release](../../releases/latest). Download the release asset, **not** GitHub's automatic “Source code” archive: the latter cannot be installed directly as a Calibre plugin.
+1. Download **Translation-Proofreader-0.11.16.zip** from the [latest release](../../releases/latest). Download the release asset, **not** GitHub's automatic “Source code” archive: the latter cannot be installed directly as a Calibre plugin.
 2. In Calibre, open **Preferences → Plugins → Load plugin from file** and select that ZIP.
 3. Restart Calibre if prompted. Add **TProofreader** under **Preferences → Toolbars & menus** if it is not visible.
 4. Open **AI settings** in the plugin menu. Configure your own Gemini, DeepSeek, OpenAI-compatible, or local Ollama/LM Studio/llama.cpp endpoint.
@@ -19,6 +19,7 @@ The plugin does not include an AI account or API key. AI requests can incur cost
 - Compare original, current translation, and proposed changes in a three-pane editor.
 - Accept a suggestion, keep the translation, or edit manually; uncertain alignment remains visible for review.
 - Maintain book terminology, series-memory profiles, and character grammar notes across books.
+- Use glossary entries as base forms: names and terms may be declined, and ordinary terms use sentence-appropriate capitalization.
 - Save the result separately and optionally add it to the Calibre library.
 - Choose a strict terminology pass, terminology plus language cleanup, or experimental full proofreading.
 - Optionally enable **experimental polishing** for a later surface pass. It is off by default and may change established terms because it deliberately omits the glossary.
