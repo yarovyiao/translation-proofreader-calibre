@@ -662,6 +662,67 @@ def _merged_prefix_repair(item, source_chapter, target_chapter):
     return None
 
 
+def _single_missing_source_alignment(source, target):
+    """Localize one missing translation block without trusting ambiguous pairs.
+
+    Identical non-translated anchors and paragraph-length profiles can establish
+    a stable prefix and suffix. The possible gap itself remains positional and
+    therefore requires human review. If evidence is weak, keep the older
+    chapter-wide positional warning instead of pretending the pairs are exact.
+    """
+    if len(source) != len(target) + 1 or len(target) < 20:
+        return None
+    source_texts = [_clean_text(unit.text).casefold() for unit in source]
+    target_texts = [_clean_text(unit.text).casefold() for unit in target]
+    anchors = []
+    for target_index, value in enumerate(target_texts):
+        if value and source_texts.count(value) == 1 and target_texts.count(value) == 1:
+            anchors.append((target_index, source_texts.index(value)))
+    if len(anchors) < 2:
+        return None
+    ratios = [
+        len(target_unit.text) / len(source_unit.text)
+        for source_unit, target_unit in zip(source, target)
+        if len(source_unit.text) >= 40 and len(target_unit.text) >= 40
+    ]
+    if len(ratios) < 12:
+        return None
+    typical_ratio = median(ratios)
+    if not 0.25 <= typical_ratio <= 4.0:
+        return None
+
+    scores = []
+    for missing_index in range(len(source)):
+        score = 0.0
+        for target_index, target_unit in enumerate(target):
+            source_index = target_index + (target_index >= missing_index)
+            expected = len(source[source_index].text) * typical_ratio
+            length_ratio = (len(target_unit.text) + 20) / (expected + 20)
+            score += min(2.0, abs(math.log(length_ratio)))
+        score += sum(
+            1.0 for target_index, source_index in anchors
+            if target_index + (target_index >= missing_index) != source_index
+        )
+        scores.append((score, missing_index))
+    best_score, best_index = min(scores)
+    if best_score / len(target) > 0.18:
+        return None
+    # Several neighboring gap positions may fit almost equally well. Mark
+    # their whole interval as uncertain rather than choosing one silently.
+    plausible = [
+        index for score, index in scores
+        if score <= best_score + max(0.18, best_score * 0.05)
+    ]
+    first, last = min(plausible), max(plausible)
+    if last - first > 8:
+        return None
+    if not any(t < first for t, _ in anchors):
+        return None
+    if not any(t >= last for t, _ in anchors):
+        return None
+    return best_index, first, last
+
+
 def align_documents(original, translation, auto_cleanup_merged=True):
     items = []
     chapter_records = []
@@ -682,8 +743,22 @@ def align_documents(original, translation, auto_cleanup_merged=True):
             if source or target:
                 warnings.append('Chapter %d has no counterpart.' % (chapter_index + 1))
             continue
+        localized_gap = _single_missing_source_alignment(source, target)
         positional_alignment = len(source) != len(target)
-        if positional_alignment:
+        if localized_gap:
+            best, first, last = localized_gap
+            warnings.append(
+                'Chapter %d: one original paragraph has no translated block '
+                'near original paragraphs %d–%d. Best length-based estimate: '
+                'paragraph %d begins "%s". Only the uncertain gap is '
+                'marked yellow; stable paragraphs before and after it are '
+                'aligned. Editing another row cannot add the missing EPUB '
+                'paragraph; restore it in an EPUB editor, then reload.' % (
+                    chapter_index + 1, first + 1, last + 1, best + 1,
+                    _clean_text(source[best].text)[:90]
+                )
+            )
+        elif positional_alignment:
             warnings.append(
                 'Chapter %d: %d paragraphs in the original and %d in the '
                 'translation; positional alignment was used.' % (
@@ -692,20 +767,26 @@ def align_documents(original, translation, auto_cleanup_merged=True):
             )
         chapter_items = []
         for target_index, target_unit in enumerate(target):
-            if len(target) == 1:
+            if localized_gap:
+                best, first, last = localized_gap
+                source_index = target_index + (target_index >= best)
+                item_alignment = (
+                    'positional' if first <= target_index < last else 'exact'
+                )
+            elif len(target) == 1:
                 source_index = 0
+                item_alignment = 'positional' if positional_alignment else 'exact'
             else:
                 source_index = round(
                     target_index * (len(source) - 1) / (len(target) - 1)
                 )
+                item_alignment = 'positional' if positional_alignment else 'exact'
             source_unit = source[min(source_index, len(source) - 1)]
             item = ComparisonItem(
                 original=source_unit,
                 translation=target_unit,
                 translation_text=target_unit.text,
-                structural_alignment=(
-                    'positional' if positional_alignment else 'exact'
-                ),
+                structural_alignment=item_alignment,
             )
             items.append(item)
             chapter_items.append(item)

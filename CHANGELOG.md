@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.19
+
+- Localize a single missing translation paragraph when chapter anchors and
+  length profiles support a stable prefix/suffix. Only the uncertain gap stays
+  yellow; the warning identifies the likely original paragraph and explains
+  that editing an existing row cannot create a missing EPUB paragraph.
+- Fall back to the previous chapter-wide positional warning when the gap
+  cannot be localized safely. No book content is changed automatically.
+
 ## 0.11.18
 
 - Match ordinary multiword glossary terms regardless of source capitalization;
