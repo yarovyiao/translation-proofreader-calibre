@@ -461,8 +461,9 @@ class TerminologyDialog(QDialog):
         use_ai_button = QPushButton('Use AI for selected')
         use_ai_button.setToolTip(
             'Copy the separate AI proposal into the human canonical column for '
-            'selected rows. This is an explicit USER decision and can replace '
-            'the old human mapping after confirmation.'
+            'selected rows. This is a local action, not a new AI request. It '
+            'is an explicit USER decision and can replace the old human mapping '
+            'after confirmation.'
         )
         close_button = QPushButton('Close', self)
         scan_button.clicked.connect(self.scan)
@@ -512,12 +513,15 @@ class TerminologyDialog(QDialog):
             self,
         )
         self.save_status.setWordWrap(True)
+        self.ai_status = QLabel('AI terminology: idle.', self)
+        self.ai_status.setWordWrap(True)
         layout = QVBoxLayout(self)
         layout.addLayout(settings)
         layout.addLayout(search_layout)
         layout.addWidget(gender_help)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.save_status)
+        layout.addWidget(self.ai_status)
         layout.addLayout(ai_actions)
         layout.addLayout(actions)
         self.populate()
@@ -720,16 +724,25 @@ class TerminologyDialog(QDialog):
                 self.table.item(row, 0).text()
                 for row in range(self.table.rowCount())
                 if bool(self.table.item(row, 0).data(self.NEW_ROLE))
+                and not self.table.item(row, 2).text().strip()
             ]
         self.apply_edits()
         if not sources:
             _message(
                 self, QMessageBox.Icon.Information,
                 'No terminology selected',
-                'Select one or more rows, or leave amber new rows available.'
+                'Select one or more rows, or leave amber new rows without AI '
+                'proposals available.'
             )
             return
         callback(sources)
+
+    def set_ai_busy(self, busy, message):
+        self.ai_check_button.setEnabled(not busy and self.ai_callback is not None)
+        self.ai_deep_button.setEnabled(
+            not busy and self.deep_ai_callback is not None
+        )
+        self.ai_status.setText(str(message))
 
     def use_ai_selected(self):
         sources = self._selected_sources()
@@ -1689,6 +1702,7 @@ class ProofreadWorker(QObject):
 class TerminologyWorker(QObject):
     result = pyqtSignal(object)
     progress = pyqtSignal(int, int)
+    status = pyqtSignal(str)
     failed = pyqtSignal(str)
     finished = pyqtSignal()
 
@@ -1701,9 +1715,12 @@ class TerminologyWorker(QObject):
 
     @pyqtSlot()
     def run(self):
-        client = ProofreaderClient(self.settings)
+        client = ProofreaderClient(self.settings, status_callback=self.status.emit)
         total = len(self.batches)
         for number, batch in enumerate(self.batches, 1):
+            self.status.emit('AI terminology: request %d/%d in progress…' % (
+                number, total
+            ))
             try:
                 values = client.suggest_terminology(
                     batch, self.metadata, use_search=self.use_search
@@ -2218,6 +2235,8 @@ class ProofreaderDialog(QDialog):
                 ),
             )
             self._terminology_dialog = dialog
+            if self._term_thread is not None:
+                dialog.set_ai_busy(True, self.status.text())
             try:
                 result = dialog.exec()
             finally:
@@ -2528,7 +2547,20 @@ class ProofreaderDialog(QDialog):
         values['temperature'] = max(
             configured_temperature, 0.65 if deep else 0.40
         )
+        # A glossary lookup should not inherit a long proofreading retry
+        # chain. Sustained 503/429 errors otherwise lock the glossary dialog
+        # for minutes while the provider remains unavailable.
+        values['request_attempts'] = min(
+            2, max(1, int(values.get('request_attempts', 10)))
+        )
+        values['max_retry_wait'] = 10.0
         return values
+
+    def _terminology_status(self, message):
+        self.status.setText(str(message))
+        dialog = self._terminology_dialog
+        if dialog is not None and dialog.isVisible():
+            dialog.set_ai_busy(self._term_thread is not None, message)
 
     def analyze_terminology(self, sources, deep=False, automatic=False):
         if not self.terminology or not self.original_doc:
@@ -2536,9 +2568,12 @@ class ProofreaderDialog(QDialog):
         if self._term_thread is not None:
             if not automatic:
                 _message(
-                    self, QMessageBox.Icon.Information,
+                    self._terminology_dialog or self,
+                    QMessageBox.Icon.Information,
                     'Terminology analysis is running',
-                    'Wait for the current terminology request to finish.'
+                    'The current terminology request is still running. Its '
+                    'progress is shown in the glossary window; wait for it '
+                    'to finish before starting another.'
                 )
             return False
         settings = get_settings()
@@ -2547,7 +2582,7 @@ class ProofreaderDialog(QDialog):
                 'Automatic terminology research is disabled for local models. '
                 'Select Gemini, DeepSeek, or another cloud provider in AI settings.'
             )
-            self.status.setText(message)
+            self._terminology_status(message)
             if not automatic:
                 _message(
                     self, QMessageBox.Icon.Information,
@@ -2557,7 +2592,7 @@ class ProofreaderDialog(QDialog):
         try:
             ProofreaderClient(settings).validate()
         except Exception as err:
-            self.status.setText(
+            self._terminology_status(
                 'Automatic terminology analysis skipped: %s' % err
             )
             if not automatic:
@@ -2578,6 +2613,10 @@ class ProofreaderDialog(QDialog):
             ]
         candidates = self._terminology_candidates(requested, deep=deep)
         if not candidates:
+            self._terminology_status(
+                'No contextual terminology candidates found in the aligned '
+                'original text.'
+            )
             if not automatic:
                 _message(
                     self, QMessageBox.Icon.Information,
@@ -2628,8 +2667,9 @@ class ProofreaderDialog(QDialog):
         self._term_worker.moveToThread(self._term_thread)
         self._term_thread.started.connect(self._term_worker.run)
         self._term_worker.result.connect(self._receive_terminology_results)
+        self._term_worker.status.connect(self._terminology_status)
         self._term_worker.progress.connect(
-            lambda done, total: self.status.setText(
+            lambda done, total: self._terminology_status(
                 'Terminology AI analysis: request %d/%d completed.' %
                 (done, total)
             )
@@ -2639,7 +2679,7 @@ class ProofreaderDialog(QDialog):
         self._term_worker.finished.connect(self._term_worker.deleteLater)
         self._term_thread.finished.connect(self._terminology_finished)
         self._term_thread.finished.connect(self._term_thread.deleteLater)
-        self.status.setText(
+        self._terminology_status(
             'Started %s terminology analysis for %d term(s) in %d request(s).'
             % ('automatic' if automatic else 'manual', len(candidates), len(batches))
         )
@@ -2665,20 +2705,30 @@ class ProofreaderDialog(QDialog):
 
     def _terminology_failed(self, message):
         self._term_error = str(message)
-        self.status.setText('Terminology AI analysis failed: %s' % message)
+        advice = (
+            '\n\nThe model is temporarily overloaded. Wait a little and '
+            'retry the new rows without proposals, or select another model '
+            'in AI settings. Completed batches have been saved.'
+            if 'HTTP 503' in self._term_error else ''
+        )
+        self._terminology_status(
+            'Terminology AI analysis failed: %s%s' % (message, advice)
+        )
         _message(
-            self, QMessageBox.Icon.Warning,
-            'Terminology AI analysis failed', message
+            self._terminology_dialog or self, QMessageBox.Icon.Warning,
+            'Terminology AI analysis failed', str(message) + advice
         )
 
     def _terminology_finished(self):
         self._term_worker = None
         self._term_thread = None
         if not self._term_error:
-            self.status.setText(
+            self._terminology_status(
                 'Terminology AI analysis finished. AI proposals are stored in '
                 'their own column; human canonicals still have priority.'
             )
+        else:
+            self._terminology_status(self.status.text())
 
     def load_books(self):
         original_path = self.original_picker.path

@@ -1,4 +1,4 @@
-# Translation Proofreader 0.11.21 — Installation and First Run
+# Translation Proofreader 0.11.22 — Installation and First Run
 
 ## What it does
 
@@ -155,7 +155,8 @@ this plugin.
   separate read-only AI suggestions, gender/grammar notes, proper-name locks,
   occurrence counts, and status. You can edit, confirm, reset, or delete
   entries. Hover an action button for its exact effect.
-- **AI check new/selected** gives selected rows—or all new amber rows—an
+- **AI check new/selected** gives selected rows—or all new amber rows still
+  lacking an AI proposal—an
   independent contextual check. The current canonical and status are not sent.
   **Deep-check selected** sends more context and enables Google Search grounding
   for Gemini; this may use separate search quota or billing. The **Double
@@ -165,6 +166,10 @@ this plugin.
   the model is told to adapt coined compounds semantically rather than trust an
   awkward existing machine translation. This does not change ordinary review;
   final polish still forces temperature 0.1.
+- The glossary shows the current AI request and any retry. Terminology checks
+  use at most two attempts; if a provider returns HTTP 503, wait and retry
+  unsuggested amber rows or choose another model. Successful earlier batches
+  remain saved. **Use AI for selected** makes no API request.
 - AI-only rows use `AUTO`. **Unresolved — no proposal** shows only rows with no
   human canonical and no AI suggestion; use **AI suggestions** to inspect the
   model-populated rows separately.

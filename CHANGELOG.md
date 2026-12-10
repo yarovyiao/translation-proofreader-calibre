@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.11.22
+
+- Limit automatic/manual terminology research to two API attempts, instead
+  of inheriting up to ten proofreading attempts. A sustained HTTP 503 now
+  reports its cause promptly without holding the glossary for minutes. A
+  provider-requested wait longer than ten seconds is reported instead of
+  silently blocking the glossary; proofreading retry behavior is unchanged.
+- Show terminology request and retry progress inside the glossary dialog;
+  disable its two request buttons while a request is active and show clear
+  recovery advice after an overloaded-model failure.
+- When no rows are selected, **AI check new/selected** retries only amber new
+  rows still lacking an AI proposal. Already completed batches remain saved
+  and are not resent by that fallback action. Explicit selection still allows
+  rechecking any row. **Use AI for selected** remains a local action.
+
 ## 0.11.21
 
 - Index and cache active glossary matches for **Review all**, so preparing

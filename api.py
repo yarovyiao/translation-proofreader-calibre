@@ -1480,8 +1480,24 @@ class ProofreaderClient:
                         'The provider blocked this passage with a content filter: %s' % detail
                     )
                 if err.code in RETRYABLE_HTTP_CODES and attempt < attempts:
+                    retry_after = (
+                        err.headers.get('Retry-After') if err.headers else None
+                    )
+                    max_wait = self.settings.get('max_retry_wait')
+                    if max_wait is not None and retry_after:
+                        try:
+                            if float(retry_after) > float(max_wait):
+                                raise APIError(
+                                    'The API returned HTTP %s: %s. The provider '
+                                    'asked to retry after %s seconds, so this '
+                                    'request was not retried automatically.' % (
+                                        err.code, detail, retry_after
+                                    )
+                                )
+                        except ValueError:
+                            pass
                     self._sleep_before_retry(
-                        attempt, err.headers.get('Retry-After') if err.headers else None
+                        attempt, retry_after
                     )
                     continue
                 raise APIError('The API returned HTTP %s: %s' % (err.code, detail))
