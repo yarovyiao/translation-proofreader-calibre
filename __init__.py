@@ -11,7 +11,7 @@ class TranslationProofreaderPlugin(InterfaceActionBase):
     supported_platforms = ['windows', 'osx', 'linux']
     identifier = 'translation-proofreader'
     author = 'Translation Proofreader contributors'
-    version = (0, 11, 22)
+    version = (0, 11, 23)
     description = (
         'Compare an original EPUB with its translation and proofread the '
         'translation with an AI API.'

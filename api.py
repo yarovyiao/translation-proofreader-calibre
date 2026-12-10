@@ -80,6 +80,10 @@ class APIError(Exception):
     pass
 
 
+class RequestCancelled(APIError):
+    """A cooperative cancellation between HTTP attempts."""
+
+
 class ContentBlockedError(APIError):
     pass
 
@@ -450,9 +454,14 @@ def _content_blocked(value):
 
 
 class ProofreaderClient:
-    def __init__(self, settings, status_callback=None):
+    def __init__(self, settings, status_callback=None, cancel_event=None):
         self.settings = dict(settings)
         self.status_callback = status_callback or (lambda _message: None)
+        self.cancel_event = cancel_event
+
+    def _check_cancelled(self):
+        if self.cancel_event is not None and self.cancel_event.is_set():
+            raise RequestCancelled('The request was cancelled by the user.')
 
     @property
     def provider(self):
@@ -1463,16 +1472,22 @@ class ProofreaderClient:
                 attempt + 1, attempts, delay
             )
         )
-        time.sleep(delay)
+        if self.cancel_event is None:
+            time.sleep(delay)
+        elif self.cancel_event.wait(delay):
+            self._check_cancelled()
 
     def _request(self, request):
         timeout = max(5, int(self.settings.get('timeout', 90)))
         attempts = max(1, int(self.settings.get('request_attempts', 10)))
         for attempt in range(1, attempts + 1):
+            self._check_cancelled()
             try:
                 with urllib.request.urlopen(request, timeout=timeout) as response:
                     body = response.read().decode('utf-8', errors='replace')
+                self._check_cancelled()
             except urllib.error.HTTPError as err:
+                self._check_cancelled()
                 body = err.read().decode('utf-8', errors='replace')
                 detail = self._error_detail(body)
                 if _content_blocked(detail):
@@ -1502,6 +1517,7 @@ class ProofreaderClient:
                     continue
                 raise APIError('The API returned HTTP %s: %s' % (err.code, detail))
             except (urllib.error.URLError, TimeoutError, socket.timeout) as err:
+                self._check_cancelled()
                 if attempt < attempts:
                     self._sleep_before_retry(attempt)
                     continue

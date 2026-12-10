@@ -56,6 +56,7 @@ _T = {
     'Review selected': ('Перевірити вибране', 'Sprawdź wybrane', 'Auswahl prüfen', 'Réviser la sélection', 'Revisiona selezionati'),
     'Review all': ('Перевірити все', 'Sprawdź wszystko', 'Alles prüfen', 'Tout réviser', 'Revisiona tutto'),
     'Cancel requests': ('Скасувати запити', 'Anuluj żądania', 'Anfragen abbrechen', 'Annuler les requêtes', 'Annulla richieste'),
+    'Cancel AI check': ('Скасувати перевірку ШІ', 'Anuluj sprawdzanie AI', 'KI-Prüfung abbrechen', 'Annuler la vérification IA', 'Annulla controllo IA'),
     'Experimental polish (optional)': ('Експериментальне полірування (необов’язково)', 'Eksperymentalne wygładzanie (opcjonalne)', 'Experimenteller Feinschliff (optional)', 'Polissage expérimental (facultatif)', 'Rifinitura sperimentale (facoltativa)'),
     'May change glossary terms; review manually.': ('Може змінювати терміни голосарію; перевіряйте вручну.', 'Może zmieniać terminy glosariusza; sprawdź ręcznie.', 'Kann Glossarbegriffe ändern; manuell prüfen.', 'Peut modifier les termes du glossaire ; vérifiez manuellement.', 'Può modificare i termini del glossario; controlla manualmente.'),
     'Polish selected': ('Полірувати вибране', 'Wygładź wybrane', 'Auswahl polieren', 'Polir la sélection', 'Rifinisci selezionati'),

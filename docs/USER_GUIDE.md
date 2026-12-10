@@ -1,4 +1,4 @@
-# Translation Proofreader 0.11.22 — Installation and First Run
+# Translation Proofreader 0.11.23 — Installation and First Run
 
 ## What it does
 
@@ -170,6 +170,9 @@ this plugin.
   use at most two attempts; if a provider returns HTTP 503, wait and retry
   unsuggested amber rows or choose another model. Successful earlier batches
   remain saved. **Use AI for selected** makes no API request.
+- **Cancel AI check** in the glossary (or **Cancel requests** in the main
+  window) stops retry waits and unsent terminology batches. The current HTTP
+  call still has to finish or time out before the main window can close.
 - AI-only rows use `AUTO`. **Unresolved — no proposal** shows only rows with no
   human canonical and no AI suggestion; use **AI suggestions** to inspect the
   model-populated rows separately.

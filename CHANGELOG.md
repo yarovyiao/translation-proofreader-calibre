@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.23
+
+- Add **Cancel AI check** inside the glossary and make the main **Cancel
+  requests** button work for terminology analysis as well as proofreading.
+- Cancellation interrupts terminology retry delays and stops unsent batches
+  immediately. An HTTP call already in progress finishes or reaches its
+  configured timeout before the window can close. Earlier successful AI
+  suggestions stay saved; no worker thread is terminated unsafely.
+- Explain the remaining in-flight request in the close warning and show a
+  cancelled status when the worker exits.
+
 ## 0.11.22
 
 - Limit automatic/manual terminology research to two API attempts, instead

@@ -2,6 +2,7 @@ import os
 import re
 import time
 from difflib import SequenceMatcher
+from threading import Event
 
 from calibre.utils.localization import canonicalize_lang, lang_as_iso639_1
 from qt.core import (
@@ -14,7 +15,8 @@ from qt.core import (
 )
 
 from .api import (
-    APIError, ContentBlockedError, ProofreaderClient, ResponseFormatError,
+    APIError, ContentBlockedError, ProofreaderClient, RequestCancelled,
+    ResponseFormatError,
 )
 from .config import (
     DEFAULTS, DEFAULT_PROMPT, delete_ai_profile, get_ai_profiles,
@@ -330,13 +332,14 @@ class TerminologyDialog(QDialog):
 
     def __init__(
         self, terminology, scan_callback, parent=None,
-        ai_callback=None, deep_ai_callback=None,
+        ai_callback=None, deep_ai_callback=None, cancel_ai_callback=None,
     ):
         super().__init__(parent)
         self.terminology = terminology
         self.scan_callback = scan_callback
         self.ai_callback = ai_callback
         self.deep_ai_callback = deep_ai_callback
+        self.cancel_ai_callback = cancel_ai_callback
         self.setWindowTitle('Book terminology')
         self.setMinimumSize(1080, 720)
 
@@ -458,6 +461,13 @@ class TerminologyDialog(QDialog):
             'uses a freer semantic-adaptation prompt and also enables Google '
             'Search grounding, which may consume separate search quota or billing.'
         )
+        self.cancel_ai_button = QPushButton('Cancel AI check', self)
+        self.cancel_ai_button.setEnabled(False)
+        self.cancel_ai_button.setToolTip(
+            'Stop queued terminology batches and retry delays. An HTTP call '
+            'already in progress must finish or reach its timeout first; '
+            'completed proposals remain saved.'
+        )
         use_ai_button = QPushButton('Use AI for selected')
         use_ai_button.setToolTip(
             'Copy the separate AI proposal into the human canonical column for '
@@ -479,6 +489,8 @@ class TerminologyDialog(QDialog):
         self.ai_deep_button.clicked.connect(
             lambda: self.request_ai_check(True)
         )
+        if self.cancel_ai_callback is not None:
+            self.cancel_ai_button.clicked.connect(self.cancel_ai_callback)
         use_ai_button.clicked.connect(self.use_ai_selected)
         close_button.clicked.connect(self.accept)
         actions = QHBoxLayout()
@@ -493,6 +505,7 @@ class TerminologyDialog(QDialog):
         ai_actions.addWidget(QLabel('AI terminology:', self))
         ai_actions.addWidget(self.ai_check_button)
         ai_actions.addWidget(self.ai_deep_button)
+        ai_actions.addWidget(self.cancel_ai_button)
         ai_actions.addWidget(use_ai_button)
         ai_actions.addStretch(1)
         gender_help = QLabel(
@@ -741,6 +754,9 @@ class TerminologyDialog(QDialog):
         self.ai_check_button.setEnabled(not busy and self.ai_callback is not None)
         self.ai_deep_button.setEnabled(
             not busy and self.deep_ai_callback is not None
+        )
+        self.cancel_ai_button.setEnabled(
+            busy and self.cancel_ai_callback is not None
         )
         self.ai_status.setText(str(message))
 
@@ -1712,12 +1728,18 @@ class TerminologyWorker(QObject):
         self.batches = list(batches)
         self.metadata = dict(metadata or {})
         self.use_search = bool(use_search)
+        self.cancel_event = Event()
 
     @pyqtSlot()
     def run(self):
-        client = ProofreaderClient(self.settings, status_callback=self.status.emit)
+        client = ProofreaderClient(
+            self.settings, status_callback=self.status.emit,
+            cancel_event=self.cancel_event,
+        )
         total = len(self.batches)
         for number, batch in enumerate(self.batches, 1):
+            if self.cancel_event.is_set():
+                break
             self.status.emit('AI terminology: request %d/%d in progress…' % (
                 number, total
             ))
@@ -1725,8 +1747,13 @@ class TerminologyWorker(QObject):
                 values = client.suggest_terminology(
                     batch, self.metadata, use_search=self.use_search
                 )
+            except RequestCancelled:
+                break
             except Exception as err:
-                self.failed.emit(str(err))
+                if not self.cancel_event.is_set():
+                    self.failed.emit(str(err))
+                break
+            if self.cancel_event.is_set():
                 break
             self.result.emit(values)
             self.progress.emit(number, total)
@@ -1738,8 +1765,14 @@ class TerminologyWorker(QObject):
                     # Free Gemini Flash tiers commonly expose 15 RPM. Staying
                     # just below that avoids paying for bursts of 429 retries.
                     interval = max(interval, 4.1)
-                time.sleep(interval)
+                if self.cancel_event.wait(interval):
+                    break
+        if self.cancel_event.is_set():
+            self.status.emit('Terminology AI analysis cancelled.')
         self.finished.emit()
+
+    def cancel(self):
+        self.cancel_event.set()
 
 
 class ProofreaderDialog(QDialog):
@@ -1774,6 +1807,7 @@ class ProofreaderDialog(QDialog):
         self._term_thread = None
         self._term_worker = None
         self._term_error = ''
+        self._term_cancel_requested = False
         self._terminology_dialog = None
         self._selection_cache = {}
         self._last_target_selection = ''
@@ -2233,6 +2267,7 @@ class ProofreaderDialog(QDialog):
                 deep_ai_callback=lambda sources: self.analyze_terminology(
                     sources, deep=True, automatic=False
                 ),
+                cancel_ai_callback=self.cancel_terminology,
             )
             self._terminology_dialog = dialog
             if self._term_thread is not None:
@@ -2558,6 +2593,9 @@ class ProofreaderDialog(QDialog):
 
     def _terminology_status(self, message):
         self.status.setText(str(message))
+        self.cancel_button.setEnabled(
+            self._thread is not None or self._term_thread is not None
+        )
         dialog = self._terminology_dialog
         if dialog is not None and dialog.isVisible():
             dialog.set_ai_busy(self._term_thread is not None, message)
@@ -2657,6 +2695,7 @@ class ProofreaderDialog(QDialog):
         }
         self._term_thread = QThread(self)
         self._term_error = ''
+        self._term_cancel_requested = False
         terminology_settings = self._terminology_request_settings(
             settings, deep=deep
         )
@@ -2720,9 +2759,15 @@ class ProofreaderDialog(QDialog):
         )
 
     def _terminology_finished(self):
+        cancelled = self._term_cancel_requested
         self._term_worker = None
         self._term_thread = None
-        if not self._term_error:
+        self._term_cancel_requested = False
+        if cancelled:
+            self._terminology_status(
+                'Terminology AI analysis cancelled. Completed proposals were saved.'
+            )
+        elif not self._term_error:
             self._terminology_status(
                 'Terminology AI analysis finished. AI proposals are stored in '
                 'their own column; human canonicals still have priority.'
@@ -3568,14 +3613,31 @@ class ProofreaderDialog(QDialog):
         self._worker = None
         self._active_review_mode = ''
         self._set_work_enabled(bool(self.chunks))
-        self.cancel_button.setEnabled(False)
+        self.cancel_button.setEnabled(self._term_thread is not None)
         self.status.setText('Review completed or stopped.')
 
     def cancel_job(self):
+        requested = False
         if self._worker is not None:
             self._worker.cancel()
-            self.status.setText(
-                'Cancelling… the current HTTP request will finish at its timeout.'
+            requested = True
+        if self._term_worker is not None:
+            self._term_cancel_requested = True
+            self._term_worker.cancel()
+            requested = True
+        if requested:
+            self._terminology_status(
+                'Cancelling… retry delays and queued requests stop now. The '
+                'current HTTP request must finish or reach its timeout.'
+            )
+
+    def cancel_terminology(self):
+        if self._term_worker is not None:
+            self._term_cancel_requested = True
+            self._term_worker.cancel()
+            self._terminology_status(
+                'Cancelling terminology analysis… waiting only for the '
+                'current HTTP request to finish or time out.'
             )
 
     def _update_row(self, index):
@@ -4430,8 +4492,9 @@ class ProofreaderDialog(QDialog):
         if self._thread is not None or self._term_thread is not None:
             _message(
                 self, QMessageBox.Icon.Warning, 'Requests are still running',
-                'Wait for terminology analysis to finish, or click "Cancel '
-                'requests" for a proofreading run before closing.'
+                'Click "Cancel requests" or "Cancel AI check" in the glossary. '
+                'The current HTTP call may still need to finish or time out '
+                'before this window can close.'
             )
             event.ignore()
             return
