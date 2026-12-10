@@ -5,13 +5,15 @@ import re
 import copy
 import time
 import shutil
-from collections import Counter
+from collections import Counter, defaultdict
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 from calibre.utils.config import config_dir
 
 
 WORD_RE = re.compile(r"[A-Za-z][A-Za-z'’-]{2,}")
+INDEX_WORD_RE = re.compile(r'[A-Za-z]{3,}')
 BRACKET_RE = re.compile(r"\[([^\[\]\n]{2,100})\]")
 CAPITAL_PHRASE_RE = re.compile(
     r"\b(?:[A-Z][A-Za-z'’-]{2,})(?:\s+(?:of|the|and|[A-Z][A-Za-z'’-]{2,})){0,3}\b"
@@ -93,7 +95,22 @@ def _source_occurs(text, source):
     ))
 
 
-def _glossary_source_occurs(text, source, proper_name=False):
+@lru_cache(maxsize=8192)
+def _glossary_matcher(source, proper_name):
+    """Compile a glossary search only once across all book chunks."""
+    words = WORD_RE.findall(source)
+    if not source or (len(words) == 1 and source == source.lower()):
+        return '', None
+    flags = 0 if proper_name or any(char.isupper() for char in source) else re.I
+    escaped = re.escape(source).replace(r'\ ', r'\s+')
+    index_word = max(INDEX_WORD_RE.findall(source), key=len, default='')
+    return (
+        index_word.casefold(),
+        re.compile(r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % escaped, flags),
+    )
+
+
+def _glossary_source_occurs(text, source, proper_name=False, text_folded=None):
     """Conservative matching for instructions that can change book text.
 
     A one-word lower-case entry is too ambiguous to be a safe global glossary
@@ -101,15 +118,19 @@ def _glossary_source_occurs(text, source, proper_name=False):
     character such as ``Black`` from matching the ordinary adjective ``black``.
     """
     source = str(source or '').strip()
-    words = WORD_RE.findall(source)
-    if not source or (len(words) == 1 and source == source.lower()):
+    first_word, matcher = _glossary_matcher(source, bool(proper_name))
+    if matcher is None:
         return False
-    flags = 0 if proper_name or any(char.isupper() for char in source) else re.I
-    escaped = re.escape(source).replace(r'\ ', r'\s+')
-    return bool(re.search(
-        r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % escaped,
-        str(text or ''), flags=flags,
-    ))
+    if text_folded is not None and first_word and first_word not in text_folded:
+        return False
+    return bool(matcher.search(str(text or '')))
+
+
+def _glossary_text_keys(text):
+    """Index letter runs, including both sides of hyphens/apostrophes."""
+    return {
+        word.casefold() for word in INDEX_WORD_RE.findall(str(text or ''))
+    }
 
 
 def _looks_untranslated(source, target, forbid_latin_target=False):
@@ -141,6 +162,11 @@ def _looks_untranslated(source, target, forbid_latin_target=False):
     return SequenceMatcher(
         None, source_signature, target_signature
     ).ratio() >= 0.90
+
+
+@lru_cache(maxsize=8192)
+def _cached_looks_untranslated(source, target, forbid_latin_target):
+    return _looks_untranslated(source, target, forbid_latin_target)
 
 
 def _candidate_allowed(value):
@@ -971,8 +997,9 @@ class BookTerminology:
         # user-confirmed legacy mapping may enter the active glossary.
         return False
 
-    def relevant_for_text(self, text):
-        relevant = []
+    def _prepared_relevant_terms(self):
+        """Snapshot sendable glossary rows once for a batch of chunks."""
+        prepared = []
         for term in self.terms.values():
             source = str(term.get('source', ''))
             status = str(term.get('status', '')).upper()
@@ -983,23 +1010,25 @@ class BookTerminology:
                 term.get('gender', '') or term.get('ai_gender', '')
             ).strip()
             proper_name = bool(term.get('proper_name', False))
-            occurs_here = _glossary_source_occurs(
-                text, source, proper_name=proper_name
-            )
-            if (
-                source and canonical and (
-                    bool(human_canonical) and (
+            enabled = (
+                bool(human_canonical) and (
                     status in {'USER', 'AUTO'} or (
                         status == 'CONFIRMED' and
                         bool(term.get('confirmed_by_user', False))
                     )
-                    ) or (not human_canonical and bool(ai_canonical))
-                ) and not _looks_untranslated(
-                    source, canonical, self.forbid_latin_targets
-                ) and
-                occurs_here
+                ) or (not human_canonical and bool(ai_canonical))
+            )
+            if not source or not canonical or not enabled:
+                continue
+            if _cached_looks_untranslated(
+                source, canonical, self.forbid_latin_targets
             ):
-                relevant.append({
+                continue
+            first_word, matcher = _glossary_matcher(
+                source.strip(), proper_name
+            )
+            if matcher is not None:
+                prepared.append((first_word, matcher, {
                     'source': source,
                     'canonical': canonical,
                     'gender': gender,
@@ -1009,9 +1038,40 @@ class BookTerminology:
                         term.get('confirmed_by_user', False)
                     ),
                     'context_only': False,
-                })
-        relevant.sort(key=lambda value: (-len(value['source']), value['source'].casefold()))
-        return relevant
+                }))
+        return prepared
+
+    def relevant_for_texts(self, texts):
+        """Select the same rows for many chunks without rebuilding the library."""
+        prepared = self._prepared_relevant_terms()
+        by_first_word = defaultdict(list)
+        no_index_word = []
+        for position, (first_word, matcher, row) in enumerate(prepared):
+            candidate = (position, matcher, row)
+            if first_word:
+                by_first_word[first_word].append(candidate)
+            else:
+                no_index_word.append(candidate)
+        results = []
+        for text in texts:
+            text = str(text or '')
+            text_keys = _glossary_text_keys(text)
+            candidates = list(no_index_word)
+            for word in text_keys:
+                candidates.extend(by_first_word.get(word, ()))
+            candidates.sort(key=lambda value: value[0])
+            relevant = [
+                row for _position, matcher, row in candidates
+                if matcher.search(text)
+            ]
+            relevant.sort(key=lambda value: (
+                -len(value['source']), value['source'].casefold()
+            ))
+            results.append(relevant)
+        return results
+
+    def relevant_for_text(self, text):
+        return self.relevant_for_texts([text])[0]
 
     def unresolved_for_text(self, text, maximum_words=5):
         """Return inactive scanned terms that occur in the supplied source text."""

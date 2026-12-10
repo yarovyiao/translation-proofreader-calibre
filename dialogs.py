@@ -3280,21 +3280,21 @@ class ProofreaderDialog(QDialog):
             )
             return
         all_pending = [
-            self._work_item(index)
+            index
             for index, chunk in enumerate(self.chunks)
             if self._chunk_state(chunk) == 'pending'
         ]
         pending = [
-            entry for entry in all_pending
+            index for index in all_pending
             if (
-                self._chunk_is_safe(self.chunks[entry[0]]) or
-                self._chunk_is_missing_translation(self.chunks[entry[0]])
+                self._chunk_is_safe(self.chunks[index]) or
+                self._chunk_is_missing_translation(self.chunks[index])
             )
         ]
         skipped = len(all_pending) - len(pending)
         missing_count = sum(
-            self._chunk_is_missing_translation(self.chunks[entry[0]])
-            for entry in pending
+            self._chunk_is_missing_translation(self.chunks[index])
+            for index in pending
         )
         if not pending:
             _message(
@@ -3317,7 +3317,19 @@ class ProofreaderDialog(QDialog):
             QMessageBox.StandardButton.No,
         )
         if answer == QMessageBox.StandardButton.Yes:
-            self._start_job(pending)
+            source_texts = [
+                '\n\n'.join(
+                    item.original.text for item in self.chunks[index].items
+                ) for index in pending
+            ]
+            term_lists = (
+                self.terminology.relevant_for_texts(source_texts)
+                if self.terminology else [[] for _ in pending]
+            )
+            self._start_job([
+                (index, self._chunk_pairs(self.chunks[index]), terms)
+                for index, terms in zip(pending, term_lists)
+            ])
 
     def polish_selected(self):
         if not self._polish_ready or not self.chunks:

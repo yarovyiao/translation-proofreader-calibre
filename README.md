@@ -2,11 +2,11 @@
 
 Proofread an existing EPUB translation against its original, review AI suggestions side by side, and save a new EPUB. Translation Proofreader is a Calibre plugin for *human-supervised editing*, not a one-click book translator.
 
-**Version:** 0.11.20 · **Requires:** Calibre 7.0+ · **Formats:** EPUB input and output · **License:** [GPL-3.0](LICENSE)
+**Version:** 0.11.21 · **Requires:** Calibre 7.0+ · **Formats:** EPUB input and output · **License:** [GPL-3.0](LICENSE)
 
 ## Download and install
 
-1. Download **Translation-Proofreader-0.11.20.zip** from the [latest release](../../releases/latest). Download the release asset, **not** GitHub's automatic “Source code” archive: the latter cannot be installed directly as a Calibre plugin.
+1. Download **Translation-Proofreader-0.11.21.zip** from the [latest release](../../releases/latest). Download the release asset, **not** GitHub's automatic “Source code” archive: the latter cannot be installed directly as a Calibre plugin.
 2. In Calibre, open **Preferences → Plugins → Load plugin from file** and select that ZIP.
 3. Restart Calibre if prompted. Add **TProofreader** under **Preferences → Toolbars & menus** if it is not visible.
 4. Open **AI settings** in the plugin menu. Configure your own Gemini, DeepSeek, OpenAI-compatible, or local Ollama/LM Studio/llama.cpp endpoint.

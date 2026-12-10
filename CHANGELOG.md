@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.21
+
+- Index and cache active glossary matches for **Review all**, so preparing
+  many chunks no longer scans and recompiles the entire glossary each time.
+  The same terms, ordering, and AI request contents are preserved.
+- Delay preparation until the user confirms the batch API request. A local
+  benchmark on 157 chunks and 2,428 stored terms fell from about 76 to 4
+  seconds for glossary selection; actual times depend on the book and PC.
+
 ## 0.11.20
 
 - A confidently localized missing source paragraph now appears as its own
