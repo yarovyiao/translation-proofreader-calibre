@@ -1675,10 +1675,13 @@ class ProofreadWorker(QObject):
         self.settings = settings
         self.work_items = work_items
         self.cancelled = False
+        self.cancel_event = Event()
 
     @pyqtSlot()
     def run(self):
-        client = ProofreaderClient(self.settings, self.message.emit)
+        client = ProofreaderClient(
+            self.settings, self.message.emit, cancel_event=self.cancel_event
+        )
         total = len(self.work_items)
         for count, work_item in enumerate(self.work_items, 1):
             index, pairs = work_item[:2]
@@ -1687,6 +1690,8 @@ class ProofreadWorker(QObject):
                 break
             try:
                 result = client.proofread_many(pairs, terminology=terminology)
+            except RequestCancelled:
+                break
             except ContentBlockedError as err:
                 self.item_failed.emit(index, str(err))
                 self.progress.emit(count, total)
@@ -1696,23 +1701,24 @@ class ProofreadWorker(QObject):
                 self.progress.emit(count, total)
                 continue
             except Exception as err:
-                self.failed.emit(str(err))
+                if not self.cancel_event.is_set():
+                    self.failed.emit(str(err))
                 break
             else:
+                if self.cancel_event.is_set():
+                    break
                 self.result.emit(index, result)
                 self.progress.emit(count, total)
             interval = max(
                 0.0, float(self.settings.get('request_interval', 0.5))
             )
-            slept = 0.0
-            while interval > slept and not self.cancelled:
-                step = min(0.1, interval - slept)
-                time.sleep(step)
-                slept += step
+            if self.cancel_event.wait(interval):
+                break
         self.finished.emit()
 
     def cancel(self):
         self.cancelled = True
+        self.cancel_event.set()
 
 
 class TerminologyWorker(QObject):
@@ -1804,6 +1810,7 @@ class ProofreaderDialog(QDialog):
         self._updating = False
         self._thread = None
         self._worker = None
+        self._job_cancel_requested = False
         self._term_thread = None
         self._term_worker = None
         self._term_error = ''
@@ -3514,6 +3521,7 @@ class ProofreaderDialog(QDialog):
             self.open_settings()
             return
         self._set_work_enabled(False)
+        self._job_cancel_requested = False
         self.cancel_button.setEnabled(True)
         self.progress.setRange(0, len(work_items))
         self.progress.setValue(0)
@@ -3609,16 +3617,22 @@ class ProofreaderDialog(QDialog):
         _message(self, QMessageBox.Icon.Critical, 'API error', message)
 
     def _job_finished(self):
+        cancelled = self._job_cancel_requested
         self._thread = None
         self._worker = None
+        self._job_cancel_requested = False
         self._active_review_mode = ''
         self._set_work_enabled(bool(self.chunks))
         self.cancel_button.setEnabled(self._term_thread is not None)
-        self.status.setText('Review completed or stopped.')
+        self.status.setText(
+            'Review cancelled. Completed chunks remain available.'
+            if cancelled else 'Review completed or stopped.'
+        )
 
     def cancel_job(self):
         requested = False
         if self._worker is not None:
+            self._job_cancel_requested = True
             self._worker.cancel()
             requested = True
         if self._term_worker is not None:

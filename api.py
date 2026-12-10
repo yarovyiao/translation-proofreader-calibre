@@ -1458,7 +1458,9 @@ class ProofreaderClient:
             raise APIError('Connected successfully, but no models were found.')
         return models
 
-    def _sleep_before_retry(self, attempt, retry_after=None):
+    def _sleep_before_retry(
+        self, attempt, retry_after=None, error_label='Temporary API error'
+    ):
         base = max(0.1, float(self.settings.get('retry_delay', 2.0)))
         delay = min(60.0, base * (2 ** max(0, attempt - 1)))
         if retry_after:
@@ -1468,8 +1470,8 @@ class ProofreaderClient:
                 pass
         attempts = max(1, int(self.settings.get('request_attempts', 10)))
         self.status_callback(
-            'Temporary API error. Retry %d of %d in %.1f s…' % (
-                attempt + 1, attempts, delay
+            '%s. Retry %d of %d in %.1f s…' % (
+                error_label, attempt + 1, attempts, delay
             )
         )
         if self.cancel_event is None:
@@ -1512,14 +1514,16 @@ class ProofreaderClient:
                         except ValueError:
                             pass
                     self._sleep_before_retry(
-                        attempt, retry_after
+                        attempt, retry_after, 'HTTP %s' % err.code
                     )
                     continue
                 raise APIError('The API returned HTTP %s: %s' % (err.code, detail))
             except (urllib.error.URLError, TimeoutError, socket.timeout) as err:
                 self._check_cancelled()
                 if attempt < attempts:
-                    self._sleep_before_retry(attempt)
+                    self._sleep_before_retry(
+                        attempt, error_label='Connection error'
+                    )
                     continue
                 reason = getattr(err, 'reason', err)
                 raise APIError(

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.24
+
+- Make **Cancel requests** interrupt proofreading retry delays and stop
+  unsent chunks. The in-flight HTTP call still finishes or reaches its
+  configured timeout; successful earlier chunks remain available.
+- Show the triggering HTTP code (or connection error) during retry, so a
+  capacity-related 503 is distinguishable from other temporary failures.
+- Keep the main window's cancellation status explicit when a proofreading
+  run stops by user request.
+
 ## 0.11.23
 
 - Add **Cancel AI check** inside the glossary and make the main **Cancel

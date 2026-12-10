@@ -1,4 +1,4 @@
-# Translation Proofreader 0.11.23 — Installation and First Run
+# Translation Proofreader 0.11.24 — Installation and First Run
 
 ## What it does
 
