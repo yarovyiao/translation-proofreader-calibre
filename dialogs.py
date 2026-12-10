@@ -2995,6 +2995,13 @@ class ProofreaderDialog(QDialog):
         )
 
     @staticmethod
+    def _chunk_is_missing_translation(chunk):
+        return (
+            len(chunk.items) == 1 and
+            chunk.items[0].structural_alignment == 'missing-translation'
+        )
+
+    @staticmethod
     def _chunk_state(chunk):
         states = {item.state for item in chunk.items}
         if 'blocked' in states:
@@ -3027,7 +3034,7 @@ class ProofreaderDialog(QDialog):
         priorities = {
             'exact': 0, 'ok': 1, 'uncertain': 2, 'positional': 3,
             'length-outlier': 4, 'mismatch': 5, 'duplicate': 6,
-            'translation-overflow': 7,
+            'translation-overflow': 7, 'missing-translation': 8,
             'repaired-duplicate-prefix': 1,
         }
         values = []
@@ -3043,11 +3050,34 @@ class ProofreaderDialog(QDialog):
         )
 
     def _chunk_pairs(self, chunk):
-        return [{
-            'id': 'p%06d' % (self._item_indices[id(item)] + 1),
-            'original': item.original.text,
-            'translation': item.translation_text,
-        } for item in chunk.items]
+        pairs = []
+        for item in chunk.items:
+            pair = {
+                'id': 'p%06d' % (self._item_indices[id(item)] + 1),
+                'original': item.original.text,
+                'translation': item.translation_text,
+            }
+            if item.structural_alignment == 'missing-translation':
+                chapter = item.original.chapter_index
+                source_units = self.original_doc.units_by_chapter[chapter]
+                target_units = self.translation_doc.units_by_chapter[chapter]
+                source_index = item.original.block_index
+                target_index = item.translation.block_index
+                pair['missing_translation'] = True
+                for key, source_neighbor, target_neighbor in (
+                    ('context_before', source_index - 1, target_index - 1),
+                    ('context_after', source_index + 1, target_index),
+                ):
+                    if (
+                        0 <= source_neighbor < len(source_units) and
+                        0 <= target_neighbor < len(target_units)
+                    ):
+                        pair[key] = {
+                            'original': source_units[source_neighbor].text[:1200],
+                            'translation': target_units[target_neighbor].text[:1200],
+                        }
+            pairs.append(pair)
+        return pairs
 
     def _work_item(self, index, include_terminology=True):
         pairs = self._chunk_pairs(self.chunks[index])
@@ -3199,11 +3229,17 @@ class ProofreaderDialog(QDialog):
             if not self._chunk_is_safe(self.chunks[index])
         ]
         if risky:
+            missing_count = sum(
+                self._chunk_is_missing_translation(self.chunks[index])
+                for index in risky
+            )
             answer = QMessageBox.question(
                 self, 'Risky chunks selected',
-                '%d of %d selected chunks may not have a correct counterpart in '
-                'the original. Send all selected chunks to the AI anyway?' % (
-                    len(risky), len(indices)
+                '%d of %d selected chunks need special handling, including '
+                '%d missing translation paragraph(s). Send them to the AI? '
+                'A missing paragraph will be translated with its neighboring '
+                'context and must be accepted before insertion.' % (
+                    len(risky), len(indices), missing_count
                 ),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
@@ -3250,21 +3286,32 @@ class ProofreaderDialog(QDialog):
         ]
         pending = [
             entry for entry in all_pending
-            if self._chunk_is_safe(self.chunks[entry[0]])
+            if (
+                self._chunk_is_safe(self.chunks[entry[0]]) or
+                self._chunk_is_missing_translation(self.chunks[entry[0]])
+            )
         ]
         skipped = len(all_pending) - len(pending)
+        missing_count = sum(
+            self._chunk_is_missing_translation(self.chunks[entry[0]])
+            for entry in pending
+        )
         if not pending:
             _message(
                 self, QMessageBox.Icon.Information, 'Review complete',
-                'There are no safe unreviewed chunks. Risky chunks can be '
-                'opened and reviewed individually.'
+                'There are no safe unreviewed chunks or localized missing '
+                'translation paragraphs. Other risky chunks can be opened '
+                'and reviewed individually.'
             )
             return
         answer = QMessageBox.question(
             self, 'Batch review',
-            'Send %d safe chunks in %d API requests? Risky chunks skipped: '
-            '%d. This may incur API charges.' % (
-                len(pending), len(pending), skipped
+            'Send %d chunks in %d API requests? Localized missing translation '
+            'paragraphs included: %d; other risky chunks skipped: %d. '
+            'AI-translated missing paragraphs will require your explicit '
+            'acceptance before they are inserted into the saved EPUB. '
+            'This may incur API charges.' % (
+                len(pending), len(pending), missing_count, skipped
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -3404,6 +3451,12 @@ class ProofreaderDialog(QDialog):
                 'before this request.'
                 if item.removed_duplicate_text else ''
             )
+            if item.structural_alignment == 'missing-translation':
+                repair_note = (
+                    'AI proposed a new paragraph for a missing translation. '
+                    'Review it against the original and neighboring pairs '
+                    'before accepting the insertion.'
+                )
             item.notes = '\n\n'.join(filter(None, (
                 repair_note, item_result['notes'],
             )))
@@ -3495,6 +3548,7 @@ class ProofreaderDialog(QDialog):
             'length-outlier': 'unusual length',
             'duplicate': 'possible duplicate',
             'translation-overflow': 'extra / merged translation',
+            'missing-translation': 'missing translation — insert',
             'repaired-duplicate-prefix': 'duplicate prefix removed',
             'ok': 'confirmed',
             'uncertain': 'uncertain',
@@ -3506,7 +3560,8 @@ class ProofreaderDialog(QDialog):
         )
         if (
             state == 'blocked' or alignment in (
-                'mismatch', 'duplicate', 'translation-overflow'
+                'mismatch', 'duplicate', 'translation-overflow',
+                'missing-translation',
             )
         ):
             brush = QBrush(QColor(255, 90, 90, 95))
@@ -3533,16 +3588,32 @@ class ProofreaderDialog(QDialog):
                 'original paragraph before accepting this chunk.'
             )
             return
+        if self._chunk_is_missing_translation(chunk) and not (
+            chunk.items[0].suggestion or ''
+        ).strip():
+            _message(
+                self, QMessageBox.Icon.Warning, 'No paragraph to insert',
+                'The proposed translation is blank. Generate or enter the '
+                'missing paragraph before accepting it.'
+            )
+            return
         alignment = self._chunk_alignment(chunk)
         explicitly_resolving_risk = (
             not self._chunk_is_safe(chunk) or
             alignment in ('uncertain', 'mismatch')
         )
         if explicitly_resolving_risk:
+            question = (
+                'Insert this proposed translation as a new EPUB paragraph '
+                'at the estimated position? Check its meaning and neighboring '
+                'context first; the source gap position was inferred locally.'
+                if self._chunk_is_missing_translation(chunk) else
+                'This pair may be mismatched. Accept the suggestion despite '
+                'the duplication risk?'
+            )
             answer = QMessageBox.question(
                 self, 'Uncertain alignment',
-                'This pair may be mismatched. Accept the suggestion despite '
-                'the duplication risk?',
+                question,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -4142,13 +4213,16 @@ class ProofreaderDialog(QDialog):
             if self._chunk_state(chunk) == 'blocked' or
             self._chunk_alignment(chunk) in (
                 'mismatch', 'duplicate', 'translation-overflow'
+            ) or (
+                self._chunk_is_missing_translation(chunk) and
+                not chunk.items[0].translation_text.strip()
             )
         ]
         if risky:
             answer = QMessageBox.question(
                 self, 'Unresolved risky chunks',
                 '%d chunks are still blocked, mismatched, possible duplicates, '
-                'or merged translation blocks. '
+                'merged translation blocks, or blank missing-translation rows. '
                 'They will keep their current translation. Save anyway?\n\n'
                 'First affected chunks: %s' % (
                     len(risky), ', '.join(map(str, risky[:20]))

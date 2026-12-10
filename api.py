@@ -510,6 +510,13 @@ class ProofreaderClient:
         mode = str(self.settings.get('review_mode', 'full')).strip().lower()
         if mode not in REVIEW_MODES:
             mode = 'full'
+        missing_translation = any(
+            bool(pair.get('missing_translation')) for pair in pairs
+        )
+        if missing_translation:
+            # A missing target paragraph cannot be created by strict
+            # old/new substitutions or by the isolated surface-polish mode.
+            mode = 'full'
         if mode == 'polish':
             # Polish is deliberately isolated from every accumulated rule and
             # memory source. The bilingual pair is its entire book context.
@@ -540,6 +547,20 @@ class ProofreaderClient:
                 )
         except (KeyError, ValueError) as err:
             raise APIError('Prompt template error: %s' % err)
+
+        if missing_translation:
+            system_prompt += (
+                '\n\nMISSING TRANSLATION REPAIR: An input pair marked '
+                'missing_translation has no target-language paragraph in the '
+                'EPUB. Translate its ORIGINAL paragraph completely into the '
+                'language and style of the neighboring translated context. '
+                'The context_before and context_after fields are reference '
+                'only: do not repeat, revise, or move either neighbor into '
+                'the revised field. Use the glossary for the same concepts, '
+                'with grammatical inflection. Return just the new translated '
+                'paragraph as revised. This is a proposed insertion for human '
+                'review, not permission to invent missing events.'
+            )
 
         request_pairs = [dict(pair) for pair in pairs]
         has_pair_glossary = False

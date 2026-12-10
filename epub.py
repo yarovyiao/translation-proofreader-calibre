@@ -135,6 +135,11 @@ def build_review_chunks(items, chunk_chars=8000):
         current_is_safe = None
 
     for item in items:
+        if item.structural_alignment == 'missing-translation':
+            flush()
+            current.append(item)
+            flush()
+            continue
         item_source_chars = len(item.original.text)
         item_target_chars = len(item.translation_text)
         item_is_safe = item.structural_alignment in {
@@ -298,6 +303,10 @@ class EpubDocument:
 
     def apply_texts(self, items):
         for item in items:
+            if item.structural_alignment == 'missing-translation':
+                if _clean_text(item.translation_text):
+                    self._insert_missing_translation(item)
+                continue
             if _clean_text(item.translation_text) == item.translation.text:
                 continue
             if item.structural_alignment in {
@@ -312,6 +321,63 @@ class EpubDocument:
                 )
             item.translation.text = _clean_text(item.translation_text)
             self.modified_paths.add(item.translation.document_path)
+
+    def _insert_missing_translation(self, item):
+        unit = item.translation
+        if unit.element is not None:
+            if _clean_text(item.translation_text) != unit.text:
+                _replace_text_preserving_inline_markup(
+                    unit.element, item.translation_text
+                )
+                unit.text = _clean_text(item.translation_text)
+                self.modified_paths.add(unit.document_path)
+            return
+        chapter = self.units_by_chapter[unit.chapter_index]
+        index = unit.block_index
+        if not 0 <= index <= len(chapter):
+            raise EpubError('Missing-paragraph insertion position is invalid.')
+        before = chapter[index] if index < len(chapter) else None
+        after = chapter[index - 1] if index > 0 else None
+        if (
+            before is not None and after is not None and
+            before.element.getparent() is not after.element.getparent()
+        ):
+            raise EpubError(
+                'The missing paragraph crosses an XHTML container boundary; '
+                'choose its position manually in an EPUB editor.'
+            )
+        source_tag = _local_name(item.original.element)
+        template = next((
+            neighbor for neighbor in (before, after)
+            if neighbor is not None and
+            _local_name(neighbor.element) == source_tag
+        ), None)
+        if template is None:
+            raise EpubError(
+                'No matching XHTML paragraph is available beside the missing '
+                'translation; insert it manually in an EPUB editor.'
+            )
+        element = etree.Element(template.element.tag)
+        for attr, value in template.element.attrib.items():
+            if attr in {
+                'class', 'style', 'lang', 'dir',
+                '{http://www.w3.org/XML/1998/namespace}lang',
+            }:
+                element.set(attr, value)
+        element.text = _clean_text(item.translation_text)
+        element.tail = '\n'
+        if before is not None:
+            before.element.addprevious(element)
+        else:
+            after.element.addnext(element)
+        unit.element = element
+        unit.text = element.text
+        item.structural_alignment = 'exact'
+        chapter.insert(index, unit)
+        for block_index, chapter_unit in enumerate(chapter):
+            chapter_unit.block_index = block_index
+        self.units = [entry for part in self.units_by_chapter for entry in part]
+        self.modified_paths.add(unit.document_path)
 
     def set_output_metadata(self, title, tag='proofreaded', tags=None):
         """Set distinct output metadata without disturbing the EPUB package."""
@@ -752,8 +818,9 @@ def align_documents(original, translation, auto_cleanup_merged=True):
                 'near original paragraphs %d–%d. Best length-based estimate: '
                 'paragraph %d begins "%s". Only the uncertain gap is '
                 'marked yellow; stable paragraphs before and after it are '
-                'aligned. Editing another row cannot add the missing EPUB '
-                'paragraph; restore it in an EPUB editor, then reload.' % (
+                'aligned. A separate missing-translation row can be sent to '
+                'the AI with its neighboring context; inspect and accept its '
+                'proposal before saving a new EPUB.' % (
                     chapter_index + 1, first + 1, last + 1, best + 1,
                     _clean_text(source[best].text)[:90]
                 )
@@ -788,8 +855,30 @@ def align_documents(original, translation, auto_cleanup_merged=True):
                 translation_text=target_unit.text,
                 structural_alignment=item_alignment,
             )
-            items.append(item)
             chapter_items.append(item)
+        if localized_gap:
+            best, first, last = localized_gap
+            original_unit = source[best]
+            target_unit = TextUnit(
+                chapter_index=target[0].chapter_index,
+                block_index=best,
+                chapter_name=target[0].chapter_name,
+                document_path=target[0].document_path,
+                text='',
+                element=None,
+            )
+            chapter_items.insert(best, ComparisonItem(
+                original=original_unit,
+                translation=target_unit,
+                translation_text='',
+                structural_alignment='missing-translation',
+                notes=(
+                    'This original paragraph appears to be missing from the '
+                    'translation EPUB. Review its AI translation and accept '
+                    'it to insert a new paragraph at this position when saving.'
+                ),
+            ))
+        items.extend(chapter_items)
         chapter_records.append((chapter_index, source, target, chapter_items))
     if not items:
         raise EpubError('Could not align text paragraphs from the two EPUB files.')
@@ -820,6 +909,8 @@ def _mark_items(items, alignment):
         'translation-overflow': 5,
     }
     for item in items:
+        if item.structural_alignment == 'missing-translation':
+            continue
         if priority.get(alignment, 0) > priority.get(
             item.structural_alignment, 0
         ):

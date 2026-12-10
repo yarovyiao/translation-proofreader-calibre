@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.20
+
+- A confidently localized missing source paragraph now appears as its own
+  **missing translation — insert** row. Review all includes it in the AI pass;
+  the request contains the source paragraph and both neighboring bilingual
+  pairs, and asks for a complete contextual translation.
+- The proposed insertion requires explicit **Accept suggestion**. It is not
+  included in **Accept all suggestions** or auto-approved yellow rows. Saving
+  then inserts a new XHTML paragraph into the output EPUB; the original input
+  remains unchanged. A blank unresolved row is warned about at save time.
+- Multiple or unlocalizable gaps retain the conservative warning and are not
+  silently filled.
+
 ## 0.11.19
 
 - Localize a single missing translation paragraph when chapter anchors and
