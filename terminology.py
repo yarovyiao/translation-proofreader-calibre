@@ -98,25 +98,30 @@ def _source_occurs(text, source):
 @lru_cache(maxsize=8192)
 def _glossary_matcher(source, proper_name):
     """Compile a glossary search only once across all book chunks."""
-    words = WORD_RE.findall(source)
-    if not source or (len(words) == 1 and source == source.lower()):
+    if not source:
         return '', None
-    flags = 0 if proper_name or any(char.isupper() for char in source) else re.I
+    # A proper name may appear as ZAC in a heading, but lowercase "zac" in
+    # prose should not make an unrelated ordinary word a name. For ordinary
+    # terms, headword capitalization has no semantic weight.
+    capital_guard = (
+        r'(?=(?-i:%s))' % re.escape(source[0])
+        if proper_name and source[0].isupper() else ''
+    )
+    flags = 0 if proper_name and source[0].islower() else re.I
     escaped = re.escape(source).replace(r'\ ', r'\s+')
     index_word = max(INDEX_WORD_RE.findall(source), key=len, default='')
     return (
         index_word.casefold(),
-        re.compile(r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % escaped, flags),
+        re.compile(
+            r'(?<![A-Za-z0-9])%s%s(?![A-Za-z0-9])' % (
+                capital_guard, escaped
+            ), flags
+        ),
     )
 
 
 def _glossary_source_occurs(text, source, proper_name=False, text_folded=None):
-    """Conservative matching for instructions that can change book text.
-
-    A one-word lower-case entry is too ambiguous to be a safe global glossary
-    instruction. Capitalized terms and names are case-sensitive, preventing a
-    character such as ``Black`` from matching the ordinary adjective ``black``.
-    """
+    """Find an active term in this source passage, respecting proper names."""
     source = str(source or '').strip()
     first_word, matcher = _glossary_matcher(source, bool(proper_name))
     if matcher is None:

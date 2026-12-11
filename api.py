@@ -57,6 +57,25 @@ SENTENCE_END_RE = re.compile(
 )
 
 
+def _source_case_hints(original):
+    """Offer a reading aid for short all-caps lines without changing source."""
+    hints = []
+    for line in str(original or '').splitlines():
+        line = line.strip()
+        letters = re.findall(r'[A-Za-z]', line)
+        if (
+            6 <= len(letters) <= 100 and
+            len(line) <= 120 and
+            not re.search(r'[a-z]', line) and
+            len(line.split()) <= 12 and
+            line.lower() != line
+        ):
+            hints.append({'source': line, 'read_as': line.lower()})
+        if len(hints) >= 8:
+            break
+    return hints
+
+
 def _latin_signature(value):
     return ' '.join(LATIN_TOKEN_RE.findall(str(value or '').casefold()))
 
@@ -573,7 +592,12 @@ class ProofreaderClient:
 
         request_pairs = [dict(pair) for pair in pairs]
         has_pair_glossary = False
+        has_case_hints = False
         for pair in request_pairs:
+            case_hints = _source_case_hints(pair.get('original', ''))
+            if case_hints:
+                pair['source_case_hints'] = case_hints
+                has_case_hints = True
             required = self._required_glossary(
                 pair.get('original', ''), terminology
             )
@@ -584,6 +608,15 @@ class ProofreaderClient:
                 # way, especially when a yellow row is reviewed again later.
                 pair['required_glossary'] = required
                 has_pair_glossary = True
+        if has_case_hints:
+            system_prompt = (
+                system_prompt.rstrip() + '\n\nALL-CAPS SOURCE LINES: '
+                'source_case_hints give lower-case readings of short source '
+                'lines written in capitals. They are reading aids only; keep '
+                'the original text for meaning and formatting. Translate '
+                'headings as words, not letter by letter, unless a term is '
+                'genuinely an acronym.'
+            )
         if has_pair_glossary:
             system_prompt = (
                 system_prompt.rstrip() +
@@ -1246,19 +1279,14 @@ class ProofreaderClient:
         active = []
         for term in terms or []:
             source = str(term.get('source', '')).strip()
-            words = LATIN_TOKEN_RE.findall(source)
             status = str(term.get('status', '')).upper()
             enabled = status in {'USER', 'AUTO'} or (
                 status == 'CONFIRMED' and
                 bool(term.get('confirmed_by_user', False))
             )
-            # A one-word lower-case entry is inherently polysemous and unsafe
-            # as a global instruction (especially slang/profanity). Keep it in
-            # the library for inspection, but do not send it to the model.
-            if (
-                source and term.get('canonical') and enabled and
-                not (len(words) == 1 and source == source.lower())
-            ):
+            # The source passage is matched below before an entry is sent.
+            # Do not silently discard an explicitly approved lower-case term.
+            if source and term.get('canonical') and enabled:
                 active.append(dict(term))
         return active
 
@@ -1268,9 +1296,15 @@ class ProofreaderClient:
         if not source:
             return False
         escaped = re.escape(source).replace(r'\ ', r'\s+')
+        capital_guard = (
+            r'(?=(?-i:%s))' % re.escape(source[0])
+            if case_sensitive and source[0].isupper() else ''
+        )
+        flags = 0 if case_sensitive and source[0].islower() else re.I
         return bool(re.search(
-            r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % escaped,
-            str(text or ''), flags=0 if case_sensitive else re.I,
+            r'(?<![A-Za-z0-9])%s%s(?![A-Za-z0-9])' % (
+                capital_guard, escaped
+            ), str(text or ''), flags=flags,
         ))
 
     @classmethod
@@ -1278,15 +1312,9 @@ class ProofreaderClient:
         required = []
         for term in cls._active_terms(terms):
             source = str(term.get('source', '')).strip()
-            # Capitalization alone does not make an ordinary multiword phrase
-            # a proper name. A title-cased glossary headword must also match
-            # lower-case occurrences of the same phrase in narrative prose.
-            case_sensitive = bool(
-                term.get('proper_name') or (
-                    len(source.split()) == 1 and
-                    any(character.isupper() for character in source)
-                )
-            )
+            # Only an explicit proper-name marker makes source case semantic.
+            # Title-case and all-caps typography must still find ordinary terms.
+            case_sensitive = bool(term.get('proper_name'))
             if not cls._contains_source_term(
                 original, source, case_sensitive=case_sensitive
             ):

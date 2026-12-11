@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.25
+
+- Send active, source-matched one-word lowercase glossary entries to the AI
+  instead of silently dropping them. Match ordinary terms regardless of
+  capitalization in both the book glossary and pair-local prompt.
+- Keep explicitly marked proper names distinct from lowercase common words,
+  while recognizing their all-caps heading spelling.
+- Supply a lowercase reading hint for short all-caps source lines. The source
+  text itself is unchanged; the hint tells the AI to translate a heading as
+  words rather than as individual letters, except for real acronyms.
+
 ## 0.11.24
 
 - Make **Cancel requests** interrupt proofreading retry delays and stop
