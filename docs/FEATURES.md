@@ -4,7 +4,7 @@ Translation Proofreader is a Calibre interface-action plugin for comparing an
 original EPUB with a translated EPUB and conservatively editing the translation
 through an AI API.
 
-## Version 0.11.25
+## Version 0.11.26
 
 - Calibre 7+ / Qt 6, tested against Calibre 9.12 on Windows.
 - EPUB input and EPUB output.
@@ -21,6 +21,9 @@ through an AI API.
 - Uses the compact toolbar caption **TProofreader** while retaining the full
   **Translation Proofreader** name in Calibre's plugin list and dialogs.
 - Three-pane editor: original, current translation, and AI suggestion.
+- Amber in-text hints identify repeated opening paragraphs and invisible
+  whitespace on separator lines; an inline warning shows paragraph-count
+  mismatches and failed saves navigate to the first affected chunk.
 - The suggestion pane is now labelled as a proposal: edits made there must be
   accepted before output. Saving is blocked with the affected chunk numbers
   instead of silently discarding an edited but unaccepted suggestion.

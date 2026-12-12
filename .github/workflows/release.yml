@@ -9,7 +9,7 @@ on:
       tag:
         description: Existing version tag to release
         required: true
-        default: v0.11.25
+        default: v0.11.26
 
 permissions:
   contents: write
@@ -42,7 +42,7 @@ jobs:
         run: |
           git diff --exit-code "$RELEASE_TAG" HEAD -- \
             __init__.py api.py config.py dialogs.py epub.py language_scan.py \
-            localization.py terminology.py transfer.py ui.py \
+            localization.py terminology.py text_diagnostics.py transfer.py ui.py \
             images/icon.png plugin-import-name-translation_proofreader.txt \
             README.md LICENSE CHANGELOG.md docs/USER_GUIDE.md
       - name: Build installable ZIP

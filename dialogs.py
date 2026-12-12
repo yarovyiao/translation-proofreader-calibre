@@ -11,7 +11,7 @@ from qt.core import (
     QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout,
     QHeaderView, QInputDialog, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QSpinBox, QSplitter, QTableWidget,
-    QTableWidgetItem, QTextCursor, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTextCursor, QTextEdit, QTextFormat, QVBoxLayout, QWidget,
 )
 
 from .api import (
@@ -25,6 +25,9 @@ from .config import (
 from .epub import EpubDocument, EpubError, align_documents, build_review_chunks
 from .language_scan import ukrainian_dictionary_available
 from .localization import LANGUAGES, localize_widget_tree, tr
+from .text_diagnostics import (
+    PARAGRAPH_SEPARATOR_RE, editor_diagnostics,
+)
 from .terminology import (
     BookTerminology, MemoryProfileLibrary, _source_occurs,
 )
@@ -1923,6 +1926,7 @@ class ProofreaderDialog(QDialog):
 
         self.table = QTableWidget(0, 6, self)
         main_language = interface_settings.get('interface_language', 'auto')
+        self._ui_language = main_language
         self.table.setHorizontalHeaderLabels([
             '#', tr('Original text', main_language),
             tr('Characters', main_language), tr('Status', main_language),
@@ -1993,6 +1997,14 @@ class ProofreaderDialog(QDialog):
         right = QWidget(self)
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
+        self.problem_label = QLabel('', right)
+        self.problem_label.setProperty('tp_source_text', '')
+        self.problem_label.setWordWrap(True)
+        self.problem_label.setStyleSheet(
+            'QLabel { background-color: #715019; color: white; padding: 5px; }'
+        )
+        self.problem_label.hide()
+        right_layout.addWidget(self.problem_label)
         right_layout.addWidget(editors, 1)
         notes_header = QHBoxLayout()
         notes_header.addWidget(QLabel('AI notes:'))
@@ -2189,7 +2201,7 @@ class ProofreaderDialog(QDialog):
                 self.original_edit, self.translation_edit, self.suggestion_edit
             ):
                 text = editor.toPlainText()
-                separators = list(re.finditer(r'\n[ \t]*\n+', text))
+                separators = list(PARAGRAPH_SEPARATOR_RE.finditer(text))
                 starts = [0] + [match.end() for match in separators]
                 ends = [match.start() for match in separators] + [len(text)]
                 if len(starts) != count:
@@ -2213,6 +2225,7 @@ class ProofreaderDialog(QDialog):
         self.polish_group.setVisible(self.experimental_polishing)
         self._update_review_mode_label()
         language = settings.get('interface_language', 'auto')
+        self._ui_language = language
         self.table.setHorizontalHeaderLabels([
             '#', tr('Original text', language), tr('Characters', language),
             tr('Status', language), tr('Severity', language),
@@ -2220,6 +2233,7 @@ class ProofreaderDialog(QDialog):
         ])
         localize_widget_tree(self, language)
         self._update_manual_edit_count()
+        self._refresh_problem_highlights()
 
     def _update_review_mode_label(self):
         mode = str(get_settings().get('review_mode', 'full'))
@@ -2880,6 +2894,7 @@ class ProofreaderDialog(QDialog):
             self.notes_edit.clear()
         finally:
             self._updating = False
+        self._refresh_problem_highlights()
         self.original_doc = original
         self.translation_doc = translation
         translation_name = os.path.basename(translation.path).casefold()
@@ -3078,7 +3093,7 @@ class ProofreaderDialog(QDialog):
             return [text]
         if not text:
             return None
-        values = re.split(r'\n[ \t]*\n+', text)
+        values = PARAGRAPH_SEPARATOR_RE.split(text)
         return values if len(values) == expected_count else None
 
     def _chunk_value(self, chunk, attribute):
@@ -3260,6 +3275,94 @@ class ProofreaderDialog(QDialog):
                 len(chunk.items),
             )
         )
+        self._refresh_problem_highlights()
+
+    @staticmethod
+    def _mark_editor_spans(editor, findings):
+        selections = []
+        for start, end in findings['repeated'] + findings['whitespace']:
+            if end <= start:
+                continue
+            selection = QTextEdit.ExtraSelection()
+            cursor = QTextCursor(editor.document())
+            cursor.setPosition(start)
+            cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+            selection.cursor = cursor
+            selection.format.setBackground(QColor(171, 117, 25, 170))
+            if (start, end) in findings['whitespace']:
+                selection.format.setProperty(
+                    QTextFormat.Property.FullWidthSelection, True
+                )
+            selections.append(selection)
+        editor.setExtraSelections(selections)
+
+    def _refresh_problem_highlights(self):
+        if not hasattr(self, 'problem_label'):
+            return
+        if not (0 <= self.current_index < len(self.chunks)):
+            self.translation_edit.setExtraSelections([])
+            self.suggestion_edit.setExtraSelections([])
+            self.problem_label.hide()
+            return
+        expected = len(self.chunks[self.current_index].items)
+        previous = ''
+        if self.current_index:
+            prior_index = self.current_index - 1
+            previous = self._translation_drafts.get(
+                prior_index,
+                self._chunk_value(self.chunks[prior_index], 'translation_text')
+            )
+        messages = []
+        findings = {}
+        for name, editor in (
+            ('translation', self.translation_edit),
+            ('suggestion', self.suggestion_edit),
+        ):
+            text = editor.toPlainText()
+            result = editor_diagnostics(text, expected, previous)
+            findings[name] = result
+            self._mark_editor_spans(editor, result)
+            if not text.strip():
+                continue
+            if result['paragraphs'] != expected:
+                key = (
+                    'Current translation: %d/%d paragraphs.'
+                    if name == 'translation' else
+                    'AI suggestion: %d/%d paragraphs.'
+                )
+                messages.append(tr(key, self._ui_language) % (
+                    result['paragraphs'], expected
+                ))
+            if result['repeated']:
+                messages.append(tr(
+                    'Possible repeated opening: %d paragraphs.',
+                    self._ui_language,
+                ) % len(result['repeated']))
+            if result['whitespace']:
+                messages.append(tr(
+                    'Invisible spacing on %d separator line(s).',
+                    self._ui_language,
+                ) % len(result['whitespace']))
+        self._problem_findings = findings
+        self.problem_label.setText('  '.join(messages))
+        self.problem_label.setVisible(bool(messages))
+
+    def _focus_first_problem(self, index, pane='translation'):
+        if not (0 <= index < len(self.chunks)):
+            return
+        self.table.setCurrentCell(index, 0)
+        self._refresh_problem_highlights()
+        editor = (
+            self.suggestion_edit if pane == 'suggestion'
+            else self.translation_edit
+        )
+        result = getattr(self, '_problem_findings', {}).get(pane, {})
+        spans = result.get('repeated', []) or result.get('whitespace', [])
+        if spans:
+            cursor = editor.textCursor()
+            cursor.setPosition(spans[0][0])
+            editor.setTextCursor(cursor)
+            editor.centerCursor()
 
     def inspect_removed_text(self):
         if not (0 <= self.current_index < len(self.chunks)):
@@ -3310,6 +3413,7 @@ class ProofreaderDialog(QDialog):
             self._apply_draft(
                 self.current_index, 'suggestion', self._suggestion_drafts
             )
+        self._refresh_problem_highlights()
 
     def analyze_current(self):
         indices = self._selected_chunk_indices()
@@ -4074,10 +4178,15 @@ class ProofreaderDialog(QDialog):
             self.current_index
         )
         if not applied:
+            self._focus_first_problem(
+                self.current_index,
+                'suggestion' if used_suggestion else 'translation',
+            )
             _message(
                 self, QMessageBox.Icon.Warning, 'Paragraph boundaries changed',
                 'Keep exactly one blank-line-separated %s paragraph for each '
-                'original paragraph before applying the manual edit.' % (
+                'original paragraph before applying the manual edit. Yellow '
+                'marks possible repeated text or invisible spacing.' % (
                     'right-hand suggestion' if used_suggestion else 'translation'
                 )
             )
@@ -4122,6 +4231,12 @@ class ProofreaderDialog(QDialog):
         if 0 <= self.current_index < len(self.chunks):
             self.change_row(self.current_index, 0, self.current_index, 0)
         if invalid:
+            first = min(invalid)
+            self._focus_first_problem(
+                first,
+                'suggestion' if first in self._suggestion_dirty_indices
+                else 'translation',
+            )
             _message(
                 self, QMessageBox.Icon.Warning,
                 'Some manual edits were not applied',
@@ -4338,10 +4453,12 @@ class ProofreaderDialog(QDialog):
             return
         invalid = self._commit_translation_drafts()
         if invalid:
+            self._focus_first_problem(invalid[0] - 1)
             _message(
                 self, QMessageBox.Icon.Warning, 'Cannot save manual edits',
                 'Keep the original number of blank-line-separated paragraphs in '
-                'these chunks before saving: %s.' % ', '.join(
+                'these chunks before saving: %s. Yellow marks possible '
+                'repeated text or invisible spacing.' % ', '.join(
                     map(str, invalid[:20])
                 )
             )

@@ -19,6 +19,7 @@ PLUGIN_FILES = (
     'language_scan.py',
     'localization.py',
     'terminology.py',
+    'text_diagnostics.py',
     'transfer.py',
     'ui.py',
     'images/icon.png',

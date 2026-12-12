@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.26
+
+- Highlight substantial target-language text repeated from the end of the
+  preceding chunk directly in the current translation and AI suggestion panes.
+  This is a visual warning only; no text is removed automatically.
+- Highlight whitespace-only separator lines, including invisible non-breaking
+  or zero-width characters, and show actual versus expected paragraph counts
+  above the text panes during editing.
+- Navigate to the first invalid chunk when a manual edit or EPUB save fails.
+  Accept non-breaking spaces on otherwise blank separator lines while still
+  visually flagging them for review.
+
 ## 0.11.25
 
 - Send active, source-matched one-word lowercase glossary entries to the AI

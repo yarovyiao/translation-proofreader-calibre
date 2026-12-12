@@ -1,4 +1,4 @@
-# Translation Proofreader 0.11.25 — Installation and First Run
+# Translation Proofreader 0.11.26 — Installation and First Run
 
 ## What it does
 
@@ -107,7 +107,13 @@ this plugin.
    for all safe pending chunks. Ctrl and Shift extend the row selection.
    Normally each chunk uses one API request; API usage may incur charges.
 6. Accept suggestions or edit the translation manually. Blank lines preserve
-   the paragraph boundaries within a chunk.
+   the paragraph boundaries within a chunk. Amber highlighting inside the
+   current-translation and AI-suggestion panes marks a substantial opening
+   repeated from the preceding chunk or a separator line containing invisible
+   whitespace. The narrow warning above the panes shows actual versus expected
+   paragraph counts. These are local visual clues, not automatic deletions or
+   proof of a semantic mismatch. If an edit or save fails, the first affected
+   chunk is selected; inspect its highlighted text before changing boundaries.
 7. For a manual correction—especially a blocked or mismatched row—click
    **Apply manual edit**. This explicitly marks that text for output.
    To remember a corrected term, select its counterpart in Original and the
